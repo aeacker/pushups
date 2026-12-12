@@ -307,7 +307,8 @@ function todayView() {
     <div class="wrap">${S.mode === 'local' && S.inClaude ? `<div class="banner">Saved in this browser only. Open this page signed in to Claude to keep your workouts in your account.</div>` : ''}
     <div class="tiles"><div class="tile"><span>Streak</span><b>${st.streak}</b></div><div class="tile"><span>This week</span><b>${st.week}</b></div><div class="tile"><span>All time</span><b>${st.lifetime}</b></div></div>
     <div class="card">${card}</div>
-    <button class="btn alt" data-act="extra">+ Log extra pushups</button></div>`;
+    <button class="btn alt" data-act="extra">+ Log extra pushups</button>
+    <button class="btn ghost" data-act="share">Share my progress</button></div>`;
 }
 
 function progressView() {
@@ -320,7 +321,8 @@ function progressView() {
     <div class="card"><h2 style="font-size:19px">Pushups per day, last 4 weeks</h2>
       <div class="bars">${days.map(d => { const v = st.daily[key(d)] || 0; return `<i class="${isTrain(d) ? '' : 'off'}" style="height:${(v / max) * 100}%" title="${key(d)}: ${v}"></i>`; }).join('')}</div>
       <div class="row mute small" style="margin-top:4px"><span>${days[0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span><span>Today · peak ${max}</span></div></div>
-    <div class="grid2">${tiles.map(([n, v]) => `<div class="tile"><span>${n}</span><b>${v}</b></div>`).join('')}</div></div>`;
+    <div class="grid2">${tiles.map(([n, v]) => `<div class="tile"><span>${n}</span><b>${v}</b></div>`).join('')}</div>
+    <button class="btn" data-act="share">Share my progress</button></div>`;
 }
 function drawChart() {
   const svg = $('#chart'); if (!svg) return;
@@ -378,6 +380,24 @@ function settingsView() {
     <div class="card"><h2 style="font-size:19px">How the plan works</h2><p class="mute small">Every session is 5 sets scaled from your latest max; the last set is “at least N”. Sets get harder through each 2-week block, then you test. Beat your target and you move up; improve a little and you repeat the block with your new max; go backwards and the block is repeated a bit easier. A session that falls well short is repeated.</p></div>
     <div class="card"><h2 style="font-size:19px">Put it on your home screen</h2><p class="mute small">In Safari, open this page, tap <b>Share</b> then <b>Add to Home Screen</b>. It opens like an app.</p>
     <p class="mute small">${S.mode === 'account' ? 'Your workouts are saved privately to your Claude account, so they follow you to any device.' : 'Your workouts are saved on this phone, in this browser. Open it from the same home-screen icon each time.'}</p></div></div>`;
+}
+
+// ---------- Share ----------
+const SITE = 'https://aeacker.github.io/pushups/';
+function shareText() {
+  const st = stats(), p = S.state.plan, s = nextSession(p, nDays());
+  const lines = p.goalReached
+    ? [`🏆 I can do ${st.best} pushups in a row. Goal of 50 reached!`]
+    : [`💪 Pushup progress: ${st.best} in a row (goal 50, ${Math.max(0, GOAL - st.best)} to go)`];
+  lines.push(`${s.test ? 'Test day next' : `Week ${s.week} of the plan`} · ${st.streak}-session streak · ${st.week} pushups this week · ${st.lifetime} total`);
+  lines.push(`Train with me: ${SITE}`);
+  return lines.join('\n');
+}
+function shareProgress(b) {
+  const text = shareText();
+  const fallback = () => navigator.clipboard?.writeText(text).then(() => { b.textContent = 'Copied ✓ Paste it into a message'; }, () => flash(text)) ?? flash(text);
+  if (navigator.share) navigator.share({ text }).catch(e => { if (e.name !== 'AbortError') fallback(); });
+  else fallback();
 }
 
 // ---------- Onboarding ----------
@@ -458,6 +478,7 @@ document.addEventListener('click', e => {
     S.tab = 'today'; render(); return;
   }
   if (a === 'workout') { openWorkout(); return; }
+  if (a === 'share') { shareProgress(b); return; }
   if (a === 'test') { W = { kind: 'test', title: 'Max test', reps: st.plan.trainingMax, phase: 'enter' }; renderLayer(); return; }
   if (a === 'extra') { W = { kind: 'extra', title: 'Log extra', reps: 10, phase: 'enter' }; renderLayer(); return; }
   if (a === 'close') { if (W && W.phase === 'rest' || (W && W.done?.length && W.phase !== 'summary')) { confirmBox('Quit this workout? The sets you did won’t be saved.', 'Quit workout', 'quit'); return; } W = null; renderLayer(); render(); return; }
