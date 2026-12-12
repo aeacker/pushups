@@ -378,13 +378,18 @@ function settingsView() {
       <div class="days">${order.map(d => `<button data-act="day" data-v="${d}" aria-pressed="${s.days.includes(d)}">${DAYN[d].slice(0, 2)}</button>`).join('')}</div>
       <p class="mute small">${s.days.length} days a week. A re-test comes after every 2 weeks of sessions.</p></div>
     <div class="card"><h2 style="font-size:19px">Reminders</h2>
-      <p class="mute small">Web pages can't send reminders on iPhone, so let your phone do it. Pick your time, then use one of these:</p>
-      <label class="f">Reminder time <input type="time" id="remindAt" value="${s.remindAt}"></label>
-      <p style="margin:14px 0 4px;font-weight:700">Easiest: say this to Siri</p>
+      <p class="mute small" style="margin:4px 0 0">Adds a repeating alert to your iPhone Calendar on your training days.</p>
+      <label class="f">Training-day reminder <input type="time" id="remindAt" value="${s.remindAt}"></label>
+      <label class="f">Evening nudge <input type="checkbox" id="nudgeOn" ${s.nudgeOn ? 'checked' : ''}></label>
+      ${s.nudgeOn ? `<label class="f">Nudge at <input type="time" id="nudgeAt" value="${s.nudgeAt}"></label>` : ''}
+      <button class="btn" data-act="ics">Add to my Calendar</button>
+      <p class="mute small">Your iPhone shows the reminder${s.nudgeOn ? 's' : ''}; tap <b>Add All</b>. Changed your days or times later? Delete the old “Pushups” events in Calendar, then tap the button again.</p>
+      <details><summary style="min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer">Other ways: Siri or the Reminders app</summary>
+      <p style="margin:8px 0 4px;font-weight:700">Say this to Siri</p>
       <div class="say" id="siri">“${esc(siriLine())}”</div>
       <button class="btn alt" data-act="copy">Copy this sentence</button>
       <p style="margin:16px 0 4px;font-weight:700">Or in the Reminders app</p>
-      <ol class="steps small"><li>Open <b>Reminders</b> and tap <b>New Reminder</b>. Type “Pushups 💪”.</li><li>Tap <b>ⓘ</b>, turn on <b>Date</b> and <b>Time</b>, set ${fmtTime(s.remindAt)}.</li><li><b>Repeat → Custom → Weekly</b>, tick ${[...s.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(d => DAYN[d]).join(', ')}.</li><li>Tap <b>Done</b>. Repeat for an evening “Did you do your pushups?” nudge if you like.</li></ol></div>
+      <ol class="steps small"><li>Open <b>Reminders</b> and tap <b>New Reminder</b>. Type “Pushups 💪”.</li><li>Tap <b>ⓘ</b>, turn on <b>Date</b> and <b>Time</b>, set ${fmtTime(s.remindAt)}.</li><li><b>Repeat → Custom → Weekly</b>, tick ${[...s.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(d => DAYN[d]).join(', ')}.</li><li>Tap <b>Done</b>. Repeat for an evening “Did you do your pushups?” nudge if you like.</li></ol></details></div>
     <div class="card"><h2 style="font-size:19px">Your plan</h2>
       <div class="row small" style="margin-top:8px"><span>Current max</span><b>${p.trainingMax}</b></div>
       <div class="row small"><span>Next</span><b>${esc(nextSession(p, nDays()).label)}</b></div>
@@ -394,6 +399,31 @@ function settingsView() {
     <div class="card"><h2 style="font-size:19px">How the plan works</h2><p class="mute small">Every session is 5 sets scaled from your latest max; the last set is “at least N”. Sets get harder through each 2-week block, then you test. Beat your target and you move up; improve a little and you repeat the block with your new max; go backwards and the block is repeated a bit easier. A session that falls well short is repeated.</p></div>
     <div class="card"><h2 style="font-size:19px">Put it on your home screen</h2><p class="mute small">In Safari, open this page, tap <b>Share</b> then <b>Add to Home Screen</b>. It opens like an app.</p>
     <p class="mute small">${S.mode === 'account' ? 'Your workouts are saved privately to your Claude account, so they follow you to any device.' : 'Your workouts are saved on this phone, in this browser. Open it from the same home-screen icon each time.'}</p></div></div>`;
+}
+
+// ---------- Calendar reminders (.ics) ----------
+const BYDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+function icsText() {
+  const st = S.state.settings, pad = n => String(n).padStart(2, '0');
+  const first = nextTrainDay(new Date()) || new Date();
+  const date = `${first.getFullYear()}${pad(first.getMonth() + 1)}${pad(first.getDate())}`;
+  const now = new Date(), stamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}00Z`;
+  const rule = `RRULE:FREQ=WEEKLY;BYDAY=${[...st.days].sort().map(d => BYDAY[d]).join(',')}`;
+  const ev = (id, hm, mins, title, desc) => [
+    'BEGIN:VEVENT', `UID:pushups-${id}@aeacker.github.io`, `DTSTAMP:${stamp}`,
+    `DTSTART:${date}T${hm.replace(':', '')}00`, `DURATION:PT${mins}M`, rule,
+    `SUMMARY:${title}`, `DESCRIPTION:${desc} ${SITE}`, `URL:${SITE}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT'];
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Pushups//Reminders//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    ...ev('morning', st.remindAt, 15, 'Pushups 💪', "Open the Pushups app for today's session."),
+    ...(st.nudgeOn ? ev('nudge', st.nudgeAt, 5, 'Did you do your pushups?', 'Still time today. Open the Pushups app.') : []),
+    'END:VCALENDAR'].join('\r\n') + '\r\n';
+}
+function addToCalendar() {
+  const url = URL.createObjectURL(new Blob([icsText()], { type: 'text/calendar;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = 'pushup-reminders.ics';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 // ---------- Share ----------
@@ -435,7 +465,7 @@ function renderOnboarding() {
     <div class="days">${order.map(d => `<button data-act="ob-day" data-v="${d}" aria-pressed="${OB.days.includes(d)}">${DAYN[d].slice(0, 2)}</button>`).join('')}</div>
     <p class="mute small center">${OB.days.length} days a week · re-test every 2 weeks</p>
     <label class="f">Reminder time <input type="time" id="obTime" value="${OB.remindAt}"></label>
-    <p class="mute small">You'll set the reminder itself on your phone in Settings. It takes 10 seconds with Siri.</p>
+    <p class="mute small">You'll add the reminder to your phone in Settings with one tap.</p>
     <div class="grow"></div><button class="btn" data-act="ob-start">Start my plan</button>`;
   $('#app').innerHTML = `<div class="modal" style="position:static"><div class="in">${OB.step ? `<div class="top"><button class="btn ghost" style="width:auto;margin:0" data-act="ob-back">‹ Back</button></div>` : ''}${body}</div></div>`;
 }
@@ -525,6 +555,7 @@ document.addEventListener('click', e => {
   if (a === 'del-yes') { b.closest('.dialog').remove(); dropLog(S.pendingDel); render(); return; }
   if (a === 'day') { const d = +v, ds = st.settings.days; if (ds.includes(d)) { if (ds.length > 1) st.settings.days = ds.filter(x => x !== d); } else ds.push(d);
     st.plan.sessionIndex = Math.min(st.plan.sessionIndex, perBlock(nDays())); saveState(); render(); return; }
+  if (a === 'ics') { addToCalendar(); return; }
   if (a === 'copy') { navigator.clipboard.writeText(siriLine()).then(() => { b.textContent = 'Copied ✓'; }, () => { b.textContent = 'Copy blocked: press and hold the sentence instead'; }); return; }
   if (a === 'retest') { confirmBox('Skip the rest of this block and test now?', 'Re-test now', 'retest-yes'); return; }
   if (a === 'retest-yes') { b.closest('.dialog').remove(); st.plan.sessionIndex = perBlock(nDays()); st.plan.repeatNext = false; saveState(); S.tab = 'today'; render(); return; }
@@ -533,6 +564,8 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'remindAt' && e.target.value) { S.state.settings.remindAt = e.target.value; saveState(); render(); }
+  if (e.target.id === 'nudgeAt' && e.target.value) { S.state.settings.nudgeAt = e.target.value; saveState(); render(); }
+  if (e.target.id === 'nudgeOn') { S.state.settings.nudgeOn = e.target.checked; saveState(); render(); }
 });
 
 load().then(render);
