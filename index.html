@@ -323,7 +323,7 @@ function progressView() {
   const st = stats(), p = S.state.plan, today = day0(new Date());
   const days = [...Array(28)].map((_, i) => addDays(today, i - 27));
   const max = Math.max(5, ...days.map(d => st.daily[key(d)] || 0));
-  const tiles = [['Best in a row', st.best], ['Best day', st.bestDay], ['All-time total', st.lifetime], ['This week', st.week], ['Sessions done', st.sessions], ['Plan streak', st.streak], ['Current max', p.trainingMax], ['To go', Math.max(0, goalOf() - st.best)]];
+  const tiles = [['Best in a row', st.best], ['Best day', st.bestDay], ['All-time total', st.lifetime], ['This week', st.week], ['Sessions done', st.sessions], ['Plan streak', st.streak], ['Max reps', p.trainingMax], ['To go', Math.max(0, goalOf() - st.best)]];
   return `<div class="wrap"><h1 style="font-size:34px;font-weight:900;margin:22px 0 4px">Progress</h1>
     <div class="card"><h2 style="font-size:19px">Max in a row</h2><p class="mute small" style="margin:4px 0">Each point is a test. The dashed line is your goal of ${goalOf()}.</p><svg id="chart" class="chart" role="img" aria-label="Test results toward 50"></svg></div>
     <div class="card"><h2 style="font-size:19px">Pushups per day, last 4 weeks</h2>
@@ -391,7 +391,7 @@ function settingsView() {
       <p style="margin:16px 0 4px;font-weight:700">Or in the Reminders app</p>
       <ol class="steps small"><li>Open <b>Reminders</b> and tap <b>New Reminder</b>. Type “Pushups 💪”.</li><li>Tap <b>ⓘ</b>, turn on <b>Date</b> and <b>Time</b>, set ${fmtTime(s.remindAt)}.</li><li><b>Repeat → Custom → Weekly</b>, tick ${[...s.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(d => DAYN[d]).join(', ')}.</li><li>Tap <b>Done</b>. Repeat for an evening “Did you do your pushups?” nudge if you like.</li></ol></details></div>
     <div class="card"><h2 style="font-size:19px">Your plan</h2>
-      <div class="row small" style="margin-top:8px"><span>Current max</span><b>${p.trainingMax}</b></div>
+      <div class="row small" style="margin-top:8px"><span>Max reps</span><b>${p.trainingMax}</b></div>
       <div class="row small"><span>Next</span><b>${esc(nextSession(p, nDays()).label)}</b></div>
       <div class="row small"><span>To move up at the next test</span><b>${testTarget(p.trainingMax)}+</b></div>
       <button class="btn ghost" data-act="retest">Re-test now</button>
