@@ -473,6 +473,26 @@ const picker = (v, act) => `<div class="picker"><button data-act="${act}" data-v
 
 // ---------- Workout, test, extra ----------
 let W = null, tick = null;
+// Rest alarm: beeps are scheduled on the Web Audio clock from the tap that starts the rest
+// (iOS only allows sound that a tap set up), so they fire on time even if the page timer lags.
+let AC = null, beeps = [];
+function audio() {
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state !== 'running') AC.resume(); } catch (e) { AC = null; }
+  return AC;
+}
+function beep(at, freq, dur) {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = 'sine'; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.6, at + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  o.connect(g); g.connect(AC.destination); o.start(at); o.stop(at + dur + 0.05); beeps.push(o);
+}
+function scheduleRestAlarm(secs) {
+  cancelAlarm(); if (!audio()) return;
+  const t0 = AC.currentTime + secs;
+  [3, 2, 1].forEach(k => { if (secs > k) beep(t0 - k, 880, 0.12); });   // 3-2-1 pips
+  beep(t0, 1320, 0.22); beep(t0 + 0.28, 1320, 0.22); beep(t0 + 0.56, 1760, 0.5); // "go" alarm
+}
+function cancelAlarm() { beeps.forEach(o => { try { o.stop(); } catch (e) {} }); beeps = []; }
 function openWorkout() { const s = nextSession(S.state.plan, nDays()); W = { s, done: [], reps: s.sets[0], phase: 'set', restEnd: 0 }; renderLayer(); }
 function renderLayer() {
   const L = $('#layer'); clearInterval(tick);
@@ -492,7 +512,7 @@ function renderLayer() {
   } else if (W.phase === 'rest') {
     const nx = W.s.sets[W.done.length], last = W.done.length === W.s.sets.length - 1;
     body = chips(W.s.sets, W.done, W.done.length) + `<div class="grow"></div><div class="big center">Rest</div><div class="timer" id="tm"></div>
-      <p class="center mute">Next: ${nx}${last ? '+' : ''} pushups</p><div class="grow"></div><button class="btn" data-act="rest-skip">Start next set</button>`;
+      <p class="center mute">Next: ${nx}${last ? '+' : ''} pushups · beeps at 3-2-1, then the next set starts</p><div class="grow"></div><button class="btn" data-act="rest-skip">Start next set</button>`;
   } else if (W.phase === 'summary') {
     const tot = sum(W.done), met = W.done.every((d, i) => d >= W.s.sets[i]), rep = tot < sum(W.s.sets) * 0.8;
     body = `<div class="grow"></div><div class="center"><div style="font-size:64px;color:${met ? 'var(--ok)' : 'var(--or)'}">${met ? '✓' : '👍'}</div><div class="big">${met ? 'Session complete!' : 'Good effort'}</div>
@@ -501,7 +521,10 @@ function renderLayer() {
   }
   L.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><div class="in">${top}${body}</div></div>`;
   if (W.phase === 'rest') { const upd = () => { const tm = $('#tm'); if (!tm) return; const left = Math.max(0, (W.restEnd - Date.now()) / 1000);
-    tm.innerHTML = ringTimer(left / W.s.rest) + `<b>${Math.ceil(left)}</b>`; if (left <= 0) { clearInterval(tick); try { navigator.vibrate?.(300); } catch (e) {} } };
+    tm.innerHTML = ringTimer(left / W.s.rest) + `<b>${Math.ceil(left)}</b>`; if (left <= 0) { clearInterval(tick); try { navigator.vibrate?.([200, 100, 200]); } catch (e) {}
+      // Phone was locked or the app was in the background past the end: skip the late alarm, just move on.
+      if (Date.now() - W.restEnd > 2000) cancelAlarm();
+      W.phase = 'set'; renderLayer(); } };
     upd(); tick = setInterval(upd, 250); }
 }
 function ringTimer(f) { const r = 95, c = 2 * Math.PI * r; return `<svg viewBox="0 0 210 210" aria-hidden="true"><circle cx="105" cy="105" r="${r}" fill="none" stroke="var(--or2)" stroke-width="14"/><circle cx="105" cy="105" r="${r}" fill="none" stroke="var(--or)" stroke-width="14" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - f)}"/></svg>`; }
@@ -536,10 +559,10 @@ document.addEventListener('click', e => {
   if (a === 'test') { W = { kind: 'test', title: 'Max test', reps: st.plan.trainingMax, phase: 'enter' }; renderLayer(); return; }
   if (a === 'extra') { W = { kind: 'extra', title: 'Log extra', reps: 10, phase: 'enter' }; renderLayer(); return; }
   if (a === 'close') { if (W && W.phase === 'rest' || (W && W.done?.length && W.phase !== 'summary')) { confirmBox('Quit this workout? The sets you did won’t be saved.', 'Quit workout', 'quit'); return; } W = null; renderLayer(); render(); return; }
-  if (a === 'quit') { b.closest('.dialog').remove(); W = null; renderLayer(); render(); return; }
+  if (a === 'quit') { b.closest('.dialog').remove(); cancelAlarm(); W = null; renderLayer(); render(); return; }
   if (a === 'w-reps') { W.reps = bump(W.reps, +v, W.kind === 'extra' ? 1 : 0, 200); const o = $('#pv'); if (o) o.textContent = W.reps; return; }
-  if (a === 'set-done') { W.done.push(W.reps); if (W.done.length === W.s.sets.length) W.phase = 'summary'; else { W.reps = W.s.sets[W.done.length]; W.phase = 'rest'; W.restEnd = Date.now() + W.s.rest * 1000; } renderLayer(); return; }
-  if (a === 'rest-skip') { W.phase = 'set'; renderLayer(); return; }
+  if (a === 'set-done') { W.done.push(W.reps); if (W.done.length === W.s.sets.length) W.phase = 'summary'; else { W.reps = W.s.sets[W.done.length]; W.phase = 'rest'; W.restEnd = Date.now() + W.s.rest * 1000; scheduleRestAlarm(W.s.rest); } renderLayer(); return; }
+  if (a === 'rest-skip') { cancelAlarm(); W.phase = 'set'; renderLayer(); return; }
   if (a === 'session-save') {
     putLog({ id: newId(), date: new Date().toISOString(), kind: 'plan', sets: W.done, planned: W.s.sets, label: W.s.label });
     st.plan = afterSession(st.plan, W.done, W.s.sets, nDays()); saveState(); W = null; renderLayer(); render(); return;
